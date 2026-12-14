@@ -1,8 +1,31 @@
 import { database, migrate } from './db.js';
 import { bootstrap, emailAddress, validPassword } from './security.js';
+import { providerWorkspace } from './integrations.js';
+import { initialState, setLeadValues, updateState } from './model.js';
 
 const optional = process.argv.includes('--if-configured');
 const migrateOnly = process.argv.includes('--migrate-only');
+
+// One-time data update: every open lead in the agency workspace becomes an $800/mo, 3-month
+// contract ($2,400 total). It runs on the next deploy and records a marker so later edits stick.
+const leadValueUpdate = 'lead-value-800x3';
+async function applyLeadValues(db) {
+  let workspaceId = await providerWorkspace(db);
+  if (!workspaceId) {
+    const { rows } = await db.query('SELECT id FROM crm_workspaces ORDER BY id LIMIT 2');
+    if (rows.length === 1) workspaceId = rows[0].id;
+  }
+  if (!workspaceId) return;
+  const result = await updateState(db, workspaceId, state => {
+    state.settings = { ...initialState().settings, ...state.settings };
+    const applied = state.settings.dataUpdates ?? [];
+    if (applied.includes(leadValueUpdate)) return null;
+    const outcome = setLeadValues(state, { monthly: 800, months: 3 }, { name: 'Lead value update' });
+    state.settings.dataUpdates = [...applied, leadValueUpdate];
+    return outcome;
+  });
+  if (result) console.log(`Lead values set to $800/mo for 3 months: ${result.updated} updated, ${result.created} added.`);
+}
 
 async function prepare() {
   if (optional && !process.env.DATABASE_URL) {
@@ -12,6 +35,7 @@ async function prepare() {
   const db = database();
   try {
     await migrate(db);
+    await applyLeadValues(db);
     const email = process.env.OWNER_EMAIL;
     const password = process.env.OWNER_PASSWORD;
     if (migrateOnly || (optional && !email && !password)) {
