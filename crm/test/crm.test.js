@@ -8,7 +8,7 @@ import Stripe from 'stripe';
 import { migrate } from '../server/db.js';
 import { bootstrap } from '../server/security.js';
 import { createHandler } from '../server/http.js';
-import { updateState, newRecord } from '../server/model.js';
+import { updateState, newRecord, importOutreach, initialState } from '../server/model.js';
 import { contactsCsv, parseCsv } from '../src/csv.js';
 
 test('CSV supports quoted fields and preserves exported international numbers', () => {
@@ -158,4 +158,46 @@ test('CRM HTTP lifecycle with transactional PostgreSQL and signed provider callb
   await own('records/contacts',{...optedOut,smsAllowed:true},409);
   await expect('auth/logout',{},200,{cookie});
   await expect(route,undefined,401,{cookie});
+});
+
+test('outreach import logs sent email history without duplicates and updates existing contacts', () => {
+  const state = initialState();
+  state.contacts.unshift(newRecord({ company: 'Maple Dental', name: '', email: 'office@mapledental.example', tags: ['Dental'], notes: 'Met at expo\nOutreach: 1 email, last Oct 1', followUp: '' }));
+  const payload = {
+    contacts: [
+      { company: 'Maple Dental', email: 'office@mapledental.example', name: 'Dr. Lee', tags: ['Cold outreach'], followUp: '2026-12-20', notes: 'Outreach: 2 emails, last Dec 13' },
+      { company: 'Birch Family Dentistry', email: 'hello@birch.example', tags: ['Dental', 'Cold outreach'], followUp: '2026-12-15', notes: 'Outreach: 1 email' }
+    ],
+    messages: [
+      { company: 'Maple Dental', email: 'office@mapledental.example', sentAt: '2026-12-06T15:00:00Z', touch: 'First touch', externalId: 'gmail:a1', subject: 'Quick question', body: 'Hi there' },
+      { company: 'Maple Dental', email: 'office@mapledental.example', sentAt: '2026-12-13T15:00:00Z', touch: 'Follow-up', externalId: 'gmail:a2', subject: 'Following up', body: 'Checking in' },
+      { company: 'Birch Family Dentistry', email: 'hello@birch.example', sentAt: '2026-12-08T15:00:00Z', touch: 'First touch', externalId: 'gmail:b1', subject: 'Quick question', body: 'Hi there' },
+      { company: 'Nobody', email: 'nobody@nowhere.example', sentAt: '2026-12-08T15:00:00Z', externalId: 'gmail:c1', body: 'Lost' }
+    ]
+  };
+  const first = importOutreach(state, structuredClone(payload), { name: 'Test' });
+  assert.deepEqual({ ...first, errors: first.errors.length }, { contactsAdded: 1, contactsUpdated: 1, messagesAdded: 3, messagesSkipped: 0, errors: 1 });
+  const maple = state.contacts.find(row => row.company === 'Maple Dental');
+  assert.equal(maple.name, 'Dr. Lee');
+  assert.equal(maple.followUp, '2026-12-20');
+  assert.deepEqual(maple.tags, ['Dental', 'Cold outreach']);
+  assert.equal(maple.notes, 'Met at expo\nOutreach: 2 emails, last Dec 13');
+  const birch = state.contacts.find(row => row.company === 'Birch Family Dentistry');
+  assert.equal(birch.source, 'Email outreach');
+  assert.equal(birch.emailAllowed, false);
+  assert.deepEqual(state.messages.map(row => row.externalId), ['gmail:a2', 'gmail:b1', 'gmail:a1']);
+  assert.equal(state.messages[0].status, 'Logged');
+  assert.equal(state.messages[0].touch, 'Follow-up');
+  assert.equal(state.messages[0].sentAt, '2026-12-13T15:00:00.000Z');
+  assert.equal(state.messages[0].contactId, maple.id);
+  assert.equal(state.runs.length, 0);
+
+  const again = importOutreach(state, structuredClone(payload), { name: 'Test' });
+  assert.equal(again.contactsAdded, 0);
+  assert.equal(again.contactsUpdated, 2);
+  assert.equal(again.messagesAdded, 0);
+  assert.equal(again.messagesSkipped, 3);
+  assert.equal(state.contacts.length, 2);
+  assert.equal(state.messages.length, 3);
+  assert.equal(maple.notes, 'Met at expo\nOutreach: 2 emails, last Dec 13');
 });

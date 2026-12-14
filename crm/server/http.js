@@ -1,4 +1,4 @@
-import { audit, acceptProposal, findPublic, getRecord, importContacts, publicLink, publicProposal, remove, rolesFor, saveStages, submitLead, text, updateState, upsert } from './model.js';
+import { audit, acceptProposal, findPublic, getRecord, importContacts, importOutreach, publicLink, publicProposal, remove, rolesFor, saveStages, submitLead, text, updateState, upsert } from './model.js';
 import { database, transaction } from './db.js';
 import { baseUrl, createWorkspace, day, digest, emailAddress, encodePassword, grantSession, rateLimit, readJson, readRaw, reject, sameOrigin, secret, session, setCookie, validPassword } from './security.js';
 import { billingEnabled, checkout, priceIds, stripeWebhook, syncStripe } from './billing.js';
@@ -116,6 +116,7 @@ async function workspaceAction(db, ws, route, method, req, user) {
     return syncStripe(db,ws,user,input);
   }
   if (area === 'import') return apply(editors, (state, tx) => importContacts(state, tx, ws, input.rows, user));
+  if (area === 'import-outreach') return apply(editors, state => importOutreach(state, input, user));
   if (area === 'checkout' || area === 'send') {
     await workspaceView(db, ws, user.id);
     if (!await providersFor(db,ws)) reject(503, 'Provider integrations are not configured for this workspace.');

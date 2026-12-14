@@ -100,6 +100,7 @@ function contactFields(input) {
   };
 }
 
+export const touchTypes = ['', 'First touch', 'Follow-up'];
 const triggerTypes = ['Lead created','Form submitted','Stage changed','Proposal accepted','Payment received','Reply received','Missed call'];
 const actionTypes = ['Create task','Add tag','Set follow-up','Draft email','Draft SMS'];
 
@@ -135,7 +136,10 @@ function fields(state, key, input) {
       if (status === 'Draft' && !['Email','SMS'].includes(channel)) reject(400, 'Only email and SMS can be saved as drafts.');
       return {
         contactId: contactRef(state, input.contactId), channel, status, subject: text(input.subject, 160),
-        body: text(input.body, channel === 'SMS' ? 1500 : 6000, 'Message', true)
+        body: text(input.body, channel === 'SMS' ? 1500 : 6000, 'Message', true),
+        sentAt: input.sentAt ? timestamp(input.sentAt) : '',
+        touch: oneOf(input.touch, touchTypes, ''),
+        externalId: text(input.externalId, 120, 'External message id')
       };
     }
     case 'proposals': {
@@ -264,6 +268,7 @@ export async function upsert(state, tx, workspaceId, key, input, user) {
   if (key==='events' && prior?.allDay) reject(409,'Edit all-day Google appointments from Google Calendar.');
   const valid = fields(state, key, input);
   if (key === 'contacts' && duplicateContact(state, valid, prior?.id)) reject(409, 'A contact with this practice and contact detail already exists.');
+  if (key === 'messages' && valid.externalId && state.messages.some(item => item.id !== prior?.id && item.externalId === valid.externalId)) reject(409, 'This message is already logged.');
   if (key === 'contacts' && (state.smsOptOuts ?? []).includes(valid.phone) && valid.smsAllowed) reject(409, 'This number opted out. It must text START before SMS can be enabled.');
   if (key === 'deals' && prior && prior.contactId !== valid.contactId && (
     state.proposals.some(item => item.dealId === prior.id) || state.payments.some(item => item.dealId === prior.id)
@@ -330,6 +335,89 @@ export async function importContacts(state, tx, workspaceId, rows, user) {
     }
   }
   return { added, duplicates, errors };
+}
+
+const outreachNote = /^Outreach: .*$/gm;
+const sentOrder = (a, b) => (b.sentAt || b.createdAt).localeCompare(a.sentAt || a.createdAt);
+
+// Logs outreach that was sent outside the CRM (for example from Gmail). Contacts are matched by email
+// first and then by practice name, so running the same import again updates records instead of
+// duplicating them. Messages are skipped when their externalId (the mail provider's message id) is
+// already logged. Imported contacts do not run "Lead created" workflows, so no drafts are created.
+export function importOutreach(state, payload, user) {
+  if (!plain(payload)) reject(400, 'Invalid import.');
+  const contacts = Array.isArray(payload.contacts) ? payload.contacts : [];
+  const messages = Array.isArray(payload.messages) ? payload.messages : [];
+  if (!contacts.length && !messages.length) reject(400, 'Add contacts or messages to import.');
+  if (contacts.length > 2000 || messages.length > 5000) reject(400, 'Import at most 2,000 contacts and 5,000 messages at a time.');
+  const result = { contactsAdded: 0, contactsUpdated: 0, messagesAdded: 0, messagesSkipped: 0, errors: [] };
+  const byEmail = new Map();
+  const byCompany = new Map();
+  const remember = contact => {
+    if (contact.email && !byEmail.has(contact.email)) byEmail.set(contact.email, contact);
+    if (!byCompany.has(contact.company.toLowerCase())) byCompany.set(contact.company.toLowerCase(), contact);
+  };
+  state.contacts.forEach(remember);
+  for (const [index, row] of contacts.entries()) {
+    try {
+      if (!plain(row)) reject(400, 'Invalid row.');
+      const input = contactFields({ ...row, source: row.source || 'Email outreach', emailAllowed: false, smsAllowed: false });
+      const existing = (input.email && byEmail.get(input.email)) || byCompany.get(input.company.toLowerCase());
+      if (existing) {
+        existing.tags = tagsOf([...(existing.tags ?? []), ...input.tags]);
+        if (input.followUp) existing.followUp = input.followUp;
+        if (!existing.email && input.email) existing.email = input.email;
+        if (!existing.name && input.name) existing.name = input.name;
+        if (input.notes) {
+          const kept = (existing.notes ?? '').replace(outreachNote, '').trim();
+          existing.notes = (kept ? kept + '\n' : '') + input.notes.slice(0, Math.max(0, 5999 - kept.length));
+        }
+        touch(existing);
+        remember(existing);
+        result.contactsUpdated++;
+      } else {
+        if (state.contacts.length >= 5000) reject(409, 'This workspace reached its record limit.');
+        const record = newRecord(input);
+        state.contacts.unshift(record);
+        remember(record);
+        result.contactsAdded++;
+      }
+    } catch (error) {
+      if (!error.status) throw error;
+      result.errors.push({ contact: index + 1, message: error.message });
+    }
+  }
+  const logged = new Set(state.messages.map(item => item.externalId).filter(Boolean));
+  const added = [];
+  for (const [index, row] of messages.entries()) {
+    try {
+      if (!plain(row)) reject(400, 'Invalid row.');
+      const externalId = text(row.externalId, 120, 'External message id', true);
+      if (logged.has(externalId)) {
+        result.messagesSkipped++;
+        continue;
+      }
+      const email = typeof row.email === 'string' ? row.email.trim().toLowerCase() : '';
+      const contact = (email && byEmail.get(email)) || (typeof row.company === 'string' && byCompany.get(row.company.trim().toLowerCase()));
+      if (!contact) reject(400, 'No contact matches this message.');
+      if (state.messages.length + added.length >= 5000) reject(409, 'This workspace reached its message limit.');
+      const valid = fields(state, 'messages', {
+        ...row, contactId: contact.id, channel: row.channel || 'Email',
+        status: row.status === 'Inbound' ? 'Inbound' : 'Logged', externalId
+      });
+      added.push(newRecord(valid));
+      logged.add(externalId);
+      result.messagesAdded++;
+    } catch (error) {
+      if (!error.status) throw error;
+      result.errors.push({ message: index + 1, error: error.message });
+    }
+  }
+  if (added.length) state.messages = [...added, ...state.messages].sort(sentOrder);
+  if (result.contactsAdded || result.contactsUpdated || result.messagesAdded) {
+    audit(state, `Imported outreach history: ${result.messagesAdded} emails, ${result.contactsAdded} new and ${result.contactsUpdated} updated contacts`, user?.name ?? 'Import', { type: 'messages' });
+  }
+  return result;
 }
 
 export async function submitLead(state, tx, workspaceId, formId, input) {
