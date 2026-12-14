@@ -3,6 +3,7 @@ import { database, transaction } from './db.js';
 import { baseUrl, createWorkspace, day, digest, emailAddress, encodePassword, grantSession, rateLimit, readJson, readRaw, reject, sameOrigin, secret, session, setCookie, validPassword } from './security.js';
 import { billingEnabled, checkout, priceIds, stripeWebhook, syncStripe } from './billing.js';
 import { providerWorkspace } from './integrations.js';
+import { askAssistant, assistantEnabled } from './assistant.js';
 import { communicationStatus, resendInbound, sendMessage, twilioInbound } from './comms.js';
 
 import { authorizeCalendar, calendarCallback, calendarStatus, disconnectCalendar, listGoogleCalendars, selectGoogleCalendar, syncGoogleCalendar, useGoogleAppointment } from './calendar.js';
@@ -44,7 +45,7 @@ async function workspaceView(db, id, uid) {
   const members = await db.query(`SELECT u.id,u.name,u.email,m.role FROM crm_memberships m
     JOIN crm_users u ON u.id=m.user_id WHERE m.workspace_id=$1 ORDER BY u.name`, [id]);
   return { ...workspace, members: members.rows,
-    integrations: { google:await calendarStatus(db,id), ...(await providersFor(db,id)
+    integrations: { assistant:assistantEnabled(), google:await calendarStatus(db,id), ...(await providersFor(db,id)
       ? { stripe:billingEnabled(), stripePrices:managers.includes(workspace.role) ? priceIds() : [], ...communicationStatus() }
       : { stripe:false, stripePrices:[], email:false, sms:false, inboundEmail:false }) }
   };
@@ -114,6 +115,11 @@ async function workspaceAction(db, ws, route, method, req, user) {
     if (!managers.includes(workspace.role)) reject(403,'Only owners and administrators can sync Stripe.');
     if (!await providersFor(db,ws)) reject(503,'Assign Stripe to this workspace in integration settings first.');
     return syncStripe(db,ws,user,input);
+  }
+  if (area === 'assistant') {
+    const view = await workspaceView(db, ws, user.id);
+    await rateLimit(db, 'assistant:' + user.id, 60, 60 * 60000);
+    return askAssistant(db, ws, user, view, input);
   }
   if (area === 'import') return apply(editors, (state, tx) => importContacts(state, tx, ws, input.rows, user));
   if (area === 'import-outreach') return apply(editors, state => importOutreach(state, input, user));

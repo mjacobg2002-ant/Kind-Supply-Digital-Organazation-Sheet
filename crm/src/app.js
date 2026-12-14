@@ -5,6 +5,7 @@ import { avatar, button, chip, dollars, example, h, hashLink, icon, primary, saf
 import { sections, pages, renderPage } from './views.js';
 import { contactDetail, dealDetail, defaultsFor, extract, fieldsFor, formFields, proposalDetail, publicCapture, singular, stageInputs } from './forms.js';
 import { contactsCsv, parseCsv } from './csv.js';
+import { mountAssistant } from './assistant.js';
 import { demoSave, demoSpace, newDemoSpace, prepareDemo, sampleUser } from './demo.js';
 
 const root = document.querySelector('#app');
@@ -23,6 +24,12 @@ const state = () => ui.workspace.state;
 const find = (key,id) => state()[key].find(row => row.id === id);
 const endpoint = route => '/api/crm?route=' + encodeURIComponent(route);
 const pagesAllowed = () => sections.flatMap(([,rows]) => rows);
+
+const assistant = mountAssistant({
+  api,
+  workspace: () => ui.workspace ? { ...ui.workspace, demo: ui.demo } : null,
+  refresh: async () => { if (ui.workspace) { await loadWorkspace(ui.workspace.id); render(); } }
+});
 
 async function api(route, input) {
   const res = await fetch(endpoint(route), input == null ? undefined : {
@@ -94,6 +101,7 @@ function actionForPage(action) {
 }
 
 function render() {
+  assistant.draw();
   if (!ui.workspace) return;
   const ws = ui.workspace;
   const [title,subtitle,cta,action] = pages[ui.page] ?? pages.dashboard;
@@ -400,6 +408,7 @@ async function handleAction(action, id, element) {
   if (action === 'logout') {
     await api('auth/logout',{});
     ui.workspace = null;
+    assistant.draw();
     return signIn();
   }
   if (action === 'refresh') { await loadWorkspace(area.id); render(); return notify('Workspace refreshed.'); }

@@ -62,6 +62,7 @@ import list from 'lucide-static/icons/list.svg?raw';
 import calendar_range from 'lucide-static/icons/calendar-range.svg?raw';
 import briefcase_business from 'lucide-static/icons/briefcase-business.svg?raw';
 import rotate_ccw from 'lucide-static/icons/rotate-ccw.svg?raw';
+import sparkles from 'lucide-static/icons/sparkles.svg?raw';
 
 const icons = {
   'layout-dashboard': layout_dashboard,
@@ -128,6 +129,7 @@ const icons = {
   'calendar-range': calendar_range,
   'briefcase-business': briefcase_business,
   'rotate-ccw': rotate_ccw,
+  'sparkles': sparkles,
 };
 
 export function icon(name) {

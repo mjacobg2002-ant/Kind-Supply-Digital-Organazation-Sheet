@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/crm.js": {
-      "maxDuration": 30
+      "maxDuration": 120
     }
   },
   "headers": [

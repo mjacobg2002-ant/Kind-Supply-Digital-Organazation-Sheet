@@ -117,3 +117,11 @@ The CRM covers internal sales and follow-up. For an agency product that resells 
 | `test/` | CSV and HTTP integration coverage |
 
 Run `npm test` for the automated suite and `npm run build` for the production bundle. The automated suite uses an embedded PostgreSQL engine and signed provider fixtures. Provider sandbox charges, messaging delivery, webhooks against the Vercel origin, and production deployment can be verified once your project and sandbox credentials are configured.
+
+## Claude assistant
+
+An **Ask Claude** button sits in the corner of every page. Claude reads the signed-in workspace (contacts, pipeline, tasks, outreach history) to answer questions, and members with edit access can ask it to create tasks or save email and SMS drafts. Drafts are never sent automatically; they wait in the Inbox.
+
+1. Create an API key in the [Claude Console](https://console.anthropic.com) and add it to the CRM's Vercel project as the sensitive variable `ANTHROPIC_API_KEY`.
+2. Optionally set `ANTHROPIC_MODEL` (defaults to `claude-sonnet-5-5`).
+3. Redeploy. Each user can send up to 60 questions an hour. Chats stay in the browser tab and are not stored.
