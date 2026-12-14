@@ -13,7 +13,8 @@
     "setup": "node --env-file-if-exists=.env server/setup.js",
     "test": "node --test",
     "prebuild": "node --env-file-if-exists=.env server/setup.js --if-configured",
-    "import-outreach": "node --env-file-if-exists=.env server/import-outreach.js"
+    "import-outreach": "node --env-file-if-exists=.env server/import-outreach.js",
+    "set-lead-values": "node --env-file-if-exists=.env server/set-lead-values.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

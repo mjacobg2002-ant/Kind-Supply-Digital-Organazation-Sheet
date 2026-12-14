@@ -485,3 +485,33 @@ export function saveStages(state, rows) {
   }
   state.stages = stages;
 }
+
+// Sets the same contract value on every open lead: each open opportunity gets the monthly amount and
+// a total of monthly × months. A lead (contact) with no opportunity at all gets a new one in the first
+// open stage, so every lead carries the value. Won and lost opportunities keep their recorded numbers.
+export function setLeadValues(state, { monthly, months }, user) {
+  const mrr = Math.round(Number(monthly) * 100);
+  const term = Number(months);
+  if (!Number.isFinite(mrr) || mrr <= 0 || mrr > 1000000000) reject(400, 'Enter a valid monthly amount.');
+  if (!Number.isInteger(term) || term < 1 || term > 120) reject(400, 'Enter a whole number of months.');
+  const value = mrr * term;
+  const open = new Set(state.stages.filter(stage => stage.outcome === 'open').map(stage => stage.id));
+  let updated = 0, unchanged = 0, created = 0, closed = 0;
+  for (const deal of state.deals) {
+    if (!open.has(deal.stage)) { closed++; continue; }
+    if (deal.mrr === mrr && deal.value === value) { unchanged++; continue; }
+    Object.assign(deal, { mrr, value, version: (deal.version ?? 1) + 1, updatedAt: now() });
+    updated++;
+  }
+  const withDeal = new Set(state.deals.map(deal => deal.contactId));
+  for (const contact of state.contacts) {
+    if (withDeal.has(contact.id)) continue;
+    state.deals.unshift(newRecord({
+      contactId: contact.id, title: (contact.company || contact.name || 'Lead').slice(0, 140), stage: stageDefault(state),
+      value, mrr, closeDate: '', demoUrl: '', proposalUrl: '', paymentUrl: '', notes: ''
+    }));
+    created++;
+  }
+  audit(state, `Set lead value to $${(mrr / 100).toLocaleString('en-US')}/mo for ${term} months on ${updated + created} opportunities`, user.name);
+  return { monthly: mrr / 100, months: term, total: value / 100, updated, created, unchanged, skippedClosed: closed };
+}
