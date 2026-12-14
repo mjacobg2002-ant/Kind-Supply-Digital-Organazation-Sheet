@@ -44,7 +44,7 @@ function contacts(s, filters, canEdit) {
     ${filterSelect('region','All regions',regions,filters.region)}
     ${filterSelect('website','All website statuses',websiteStatuses,filters.website)}
     ${filterSelect('followUp','All follow-ups',[['due','Due or overdue']],filters.followUp)}
-    </div><div class="toolbar-filters">${canEdit ? button('Import CSV',{ glyph:'upload',action:'import' }) : ''}${button('Export CSV',{glyph:'download',action:'export-contacts'})}</div></div>`;
+    </div><div class="toolbar-filters">${canEdit ? button('Import CSV',{ glyph:'upload',action:'import' })+button('Import outreach',{ glyph:'upload',action:'import-outreach' }) : ''}${button('Export CSV',{glyph:'download',action:'export-contacts'})}</div></div>`;
   return `<section class="panel list-panel">${toolbar}<div class="table-count">${rows.length} ${rows.length === 1 ? 'contact' : 'contacts'}</div>${table(['Practice / contact','Location','Website status','Source','Follow-up',''],
     rows.map((row,i) => [
       `<div class="table-identity">${avatar(row.company,i)}<div>${linkText(row.company,'contact',row.id)}<small>${h(row.name || row.email)}</small></div></div>`,
