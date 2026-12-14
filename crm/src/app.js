@@ -474,6 +474,40 @@ async function handleAction(action, id, element) {
     const { inbound, ...settings } = state().settings;
     return download('kind-supply-crm-export.json',JSON.stringify({...state(),settings},null,2),'application/json');
   }
+  if (action === 'import-outreach') return modal('Import outreach history',
+    `<label class="field"><span>Outreach file *</span><input type="file" name="file" accept=".json,application/json" required></label>
+      <p class="confirmation-copy">Choose an outreach import file (.json) with the practices you emailed and each email sent. Practices that are already in the CRM are updated, and emails that are already logged are skipped, so the same file can be imported again safely.</p>`,{
+    label:'Import outreach',description:'Logs sent emails as First touch or Follow-up and sets each practice\'s follow-up date.',
+    submit:async form => {
+      if (ui.demo) throw new Error('Outreach import requires a live workspace.');
+      const file = form.elements.file.files[0];
+      if (file.size > 20000000) throw new Error('Use an outreach file smaller than 20 MB.');
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { throw new Error('This file is not a valid outreach import file.'); }
+      const contacts = Array.isArray(data?.contacts) ? data.contacts : [];
+      const messages = Array.isArray(data?.messages) ? data.messages : [];
+      if (!contacts.length && !messages.length) throw new Error('This file has no contacts or messages to import.');
+      const totals = { contactsAdded:0, contactsUpdated:0, messagesAdded:0, messagesSkipped:0, errors:[] };
+      const route = 'workspaces/' + ui.workspace.id + '/import-outreach';
+      const batches = [];
+      for (let i = 0; i < contacts.length; i += 400) batches.push({ contacts:contacts.slice(i, i + 400), messages:[] });
+      for (let i = 0; i < messages.length; i += 400) batches.push({ contacts:[], messages:messages.slice(i, i + 400) });
+      try {
+        for (const batch of batches) {
+          const result = await api(route, batch);
+          for (const key of ['contactsAdded','contactsUpdated','messagesAdded','messagesSkipped']) totals[key] += result[key] ?? 0;
+          totals.errors.push(...(result.errors ?? []));
+        }
+      } finally {
+        await loadWorkspace(ui.workspace.id);
+        render();
+      }
+      const summary = `Added ${totals.contactsAdded} and updated ${totals.contactsUpdated} practices. Logged ${totals.messagesAdded} emails and skipped ${totals.messagesSkipped} already logged.`;
+      if (!totals.errors.length) { dialog.close(); notify(summary); }
+      else modal('Outreach import results',`<p>${h(summary)} ${totals.errors.length} rows need a correction.</p>
+        <ul class="import-errors">${totals.errors.slice(0, 50).map(row => `<li>${row.contact ? 'Practice '+row.contact : 'Email '+row.message}: ${h(row.contact ? row.message : row.error)}</li>`).join('')}</ul>`);
+    }
+  });
   if (action === 'import') return modal('Import contacts from CSV',
     `<label class="field"><span>CSV file *</span><input type="file" name="file" accept=".csv,text/csv" required></label>
       <p class="confirmation-copy">Include a Practice or Company column. Common fields include Contact, Email, Phone, City, Region, Website, Website Status, Tags, and Notes.</p>`,{
