@@ -12,7 +12,8 @@
     "preview": "node --env-file-if-exists=.env server/local.js",
     "setup": "node --env-file-if-exists=.env server/setup.js",
     "test": "node --test",
-    "prebuild": "node --env-file-if-exists=.env server/setup.js --if-configured"
+    "prebuild": "node --env-file-if-exists=.env server/setup.js --if-configured",
+    "import-outreach": "node --env-file-if-exists=.env server/import-outreach.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

@@ -97,7 +97,7 @@ function inbox(s, filters, canEdit, integrations) {
       ${avatar(contactName(s,id),i)}<div class="row-main"><strong>${h(contactName(s,id))}</strong><span>${h(row.subject || row.body)}</span></div>${stateBadge(row.status)}
     </button>`).join('')}
   </div><div class="conversation">${chosen ? `<div class="toolbar"><strong>${h(contactName(s,chosen))}</strong>${canEdit ? button('New message',{action:'draft-for',glyph:'plus',id:chosen}) : ''}</div>
-    <div class="message-list">${messages.map(row => `<article class="message"><div class="message-head"><div>${chip(row.channel,'blue')} ${stateBadge(row.status)}</div><span>${h(timeLabel(row.createdAt,s.settings.timezone))}</span></div>
+    <div class="message-list">${messages.map(row => `<article class="message"><div class="message-head"><div>${chip(row.channel,'blue')} ${stateBadge(row.status)}${row.touch ? ' '+chip(row.touch) : ''}</div><span>${h(timeLabel(row.sentAt || row.createdAt,s.settings.timezone))}</span></div>
       <strong>${h(row.subject)}</strong><p>${h(row.body)}</p>
       ${canEdit && ['Draft','Failed'].includes(row.status) ? `<div class="action-row">${edit('messages',row)}${row.status === 'Draft' && (row.channel === 'Email' ? integrations.email : integrations.sms) ? button('Send draft',{action:'send',id:row.id,glyph:'send'}) : ''}</div>` : ''}
     </article>`).join('')}</div>` : example('inbox','No conversations yet','Create a draft or log a reply to start a conversation.')}</div></div>`;
